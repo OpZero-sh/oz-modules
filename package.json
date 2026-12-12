@@ -1,0 +1,12 @@
+{
+  "name": "oz-modules-prototype",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "node --test",
+    "check": "node cli.js check",
+    "evaluate": "node cli.js evaluate"
+  },
+  "devDependencies": { "zod": "4.6.7" }
+}

@@ -1,0 +1,19 @@
+{
+  "manifestVersion": 1,
+  "id": "deployment-alerts",
+  "version": "0.1.0",
+  "kind": "runtime",
+  "trust": "third-party",
+  "capabilities": [
+    "signals.evaluate/v1"
+  ],
+  "permissions": [],
+  "dependencies": [],
+  "rule": {
+    "eventTypes": [
+      "deploy.failed",
+      "deploy.rolled_back"
+    ],
+    "minSeverity": "warning"
+  }
+}

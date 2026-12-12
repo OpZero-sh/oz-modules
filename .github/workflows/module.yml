@@ -1,0 +1,60 @@
+name: Signal module
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - run: npm audit
+      - run: npm test
+      - run: npm run check
+      - if: github.ref_type == 'tag'
+        run: npm run check -- "$GITHUB_REF_NAME"
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'OpZero-sh/oz-modules'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: module.json
+          sparse-checkout-cone-mode: false
+      - name: Check the release input
+        run: |
+          test -f module.json && test ! -L module.json || exit 1
+          test "$(wc -c < module.json)" -le 8192
+          test "$GITHUB_REF_NAME" = "v$(jq -er .version module.json)"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: module.json
+          create-storage-record: false
+      - name: Publish the attested JSON
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" module.json --verify-tag --prerelease \
+            --title "Signal evaluator $GITHUB_REF_NAME" \
+            --notes "Experimental runtime rule. Verify the artifact and review its digest before staging."
