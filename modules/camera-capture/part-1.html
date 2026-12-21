@@ -1,0 +1,649 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camera Capture</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: transparent;
+    --panel: rgba(127,127,127,.10);
+    --line: rgba(127,127,127,.28);
+    --text: #1b1b1f;
+    --muted: #6b6b76;
+    --accent: #2f6fed;
+    --accent-text: #ffffff;
+    --ok: #1f9d55;
+    --bad: #d64545;
+    --radius: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --text: #ececf1; --muted: #a0a0ad; --accent: #6ea0ff; --accent-text: #0b1020; }
+  }
+  html[data-theme="dark"] { --text: #ececf1; --muted: #a0a0ad; --accent: #6ea0ff; --accent-text: #0b1020; }
+  html[data-theme="light"] { --text: #1b1b1f; --muted: #6b6b76; --accent: #2f6fed; --accent-text: #ffffff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { padding: 12px; }
+  header { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  header h1 { font-size: 15px; margin: 0 auto 0 0; font-weight: 650; letter-spacing: .01em; }
+  label.field { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+  input[type=text], select {
+    font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 8px; min-width: 0;
+  }
+  input[type=text] { width: 120px; }
+  button {
+    font: inherit; font-weight: 600; color: var(--text); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 9px 12px; cursor: pointer; min-height: 40px;
+  }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.icon { min-height: 32px; padding: 4px 8px; }
+  [data-oz-fullscreen-toggle]:empty { display: none; }
+  #note { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; margin-bottom: 10px; }
+  #shots { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .chip { border-radius: 999px; padding: 6px 10px; min-height: 32px; font-weight: 550; font-size: 13px; }
+  .chip.active { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .chip.done::before { content: "\2713\00a0"; color: var(--ok); }
+  #stage {
+    position: relative; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden;
+    background: #000; aspect-ratio: 4 / 3; max-height: 60vh; width: 100%; display: none;
+  }
+  #stage.live { display: block; }
+  #stage video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  #shutter {
+    position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+    width: 64px; height: 64px; border-radius: 50%; border: 4px solid #fff; background: rgba(255,255,255,.35); padding: 0;
+  }
+  #shutter:active { background: rgba(255,255,255,.8); }
+  #flip, #stop { position: absolute; bottom: 22px; background: rgba(0,0,0,.5); color: #fff; border-color: rgba(255,255,255,.4); }
+  #flip { right: 12px; } #stop { left: 12px; }
+  #actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 10px 0; }
+  #hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-top: 10px; }
+  .tile { position: relative; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); aspect-ratio: 1 / 1; }
+  .tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .tile .ph { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 11px; padding: 6px; text-align: center; }
+  .tile .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 6px; font-size: 11px; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.75)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .badge { position: absolute; top: 4px; right: 4px; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 999px; color: #fff; background: rgba(0,0,0,.6); }
+  .tile.saved .badge { background: var(--ok); }
+  .tile.failed .badge { background: var(--bad); }
+  .tile.failed { cursor: pointer; }
+  .tile.old { opacity: .8; }
+  footer { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+  #status { color: var(--muted); font-size: 12px; margin-right: auto; min-height: 1.4em; }
+  #status.error { color: var(--bad); }
+  input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 14px 0 0; font-weight: 650; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Camera Capture</h1>
+  <label class="field">Album <input id="album" type="text" value="inbox" maxlength="40" autocapitalize="none" spellcheck="false"></label>
+  <label class="field">Detail
+    <select id="edge">
+      <option value="1568">Standard</option>
+      <option value="2048">High</option>
+      <option value="2560">Fine text</option>
+    </select>
+  </label>
+  <button class="icon" type="button" data-oz-fullscreen-toggle="" aria-label="Toggle fullscreen"></button>
+</header>
+
+<div id="note" hidden=""></div>
+<div id="shots" hidden=""></div>
+
+<div id="stage">
+  <video id="video" playsinline="" autoplay="" muted=""></video>
+  <button id="stop" class="icon" type="button">Close</button>
+  <button id="shutter" type="button" aria-label="Take photo"></button>
+  <button id="flip" class="icon" type="button">Flip</button>
+</div>
+
+<div id="actions">
+  <button id="liveBtn" type="button">Live camera</button>
+  <button id="snapBtn" type="button" class="primary">Take photo</button>
+  <button id="pickBtn" type="button">Choose photos</button>
+</div>
+<input id="snapInput" type="file" accept="image/*" capture="environment">
+<input id="pickInput" type="file" accept="image/*" multiple="">
+<p id="hint">Photos are resized on this device, location data is removed, and they upload to your private album.</p>
+
+<h2 id="gridTitle" hidden="">Photos</h2>
+<div id="grid"></div>
+
+<footer>
+  <span id="status"></span>
+  <button id="sendBtn" type="button" class="primary" disabled="">Send to chat</button>
+</footer>
+
+<script>(function () {
+    'use strict';
+    var nextId = 1, pending = {};
+    function post(m) { window.parent.postMessage(m, '*'); }
+    function request(method, params, timeoutMs) {
+        var id = 'cam-' + (nextId++);
+        return new Promise(function (res, rej) {
+            var timer = setTimeout(function () { delete pending[id]; rej(new Error('Host request timed out: ' + method)); }, timeoutMs || 60000);
+            pending[id] = { res: res, rej: rej, timer: timer };
+            post({ jsonrpc: '2.0', id: id, method: method, params: params || {} });
+        });
+    }
+    window.addEventListener('message', function (ev) {
+        if (ev.source !== window.parent)
+            return;
+        var m = ev.data;
+        if (!m || m.jsonrpc !== '2.0')
+            return;
+        if (m.id !== undefined && m.method === undefined) {
+            var p = pending[m.id];
+            if (!p)
+                return;
+            delete pending[m.id];
+            clearTimeout(p.timer);
+            if (m.error)
+                p.rej(new Error(m.error.message || 'Host error'));
+            else
+                p.res(m.result);
+            return;
+        }
+        if (m.id !== undefined && (m.method === 'ping' || m.method === 'ui/resource-teardown')) {
+            if (m.method === 'ui/resource-teardown')
+                stopLive();
+            post({ jsonrpc: '2.0', id: m.id, result: {} });
+            return;
+        }
+        if (m.method === 'ui/notifications/tool-result')
+            onToolResult(m.params || {});
+        if (m.method === 'ui/notifications/host-context-changed')
+            applyHostContext(m.params || {});
+    });
+    function callTool(name, args, timeoutMs) {
+        return request('tools/call', { name: name, arguments: args || {} }, timeoutMs || 120000).then(function (r) {
+            if (r && r.isError) {
+                var text = (r.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' ');
+                throw new Error(text || 'Tool failed: ' + name);
+            }
+            return r || {};
+        });
+    }
+    function applyHostContext(ctx) {
+        if (ctx && (ctx.theme === 'dark' || ctx.theme === 'light'))
+            document.documentElement.setAttribute('data-theme', ctx.theme);
+    }
+    var $ = function (id) { return document.getElementById(id); };
+    var state = {
+        album: 'inbox', maxEdge: 1568, shots: [], activeShot: null, doneShots: {},
+        inlineBytes: 2 * 1024 * 1024, maxBatch: 24,
+        items: [],
+        existing: [],
+        thumbs: {},
+        directPutBlocked: false,
+        pumping: false, stream: null, facing: 'environment', seq: 0
+    };
+    function setStatus(text, isError) {
+        var el = $('status');
+        el.textContent = text || '';
+        el.className = isError ? 'error' : '';
+    }
+    function cleanAlbum(v) {
+        var s = String(v || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+/, '').slice(0, 40);
+        return s || 'inbox';
+    }
+    function onToolResult(result) {
+        var d = result && result.structuredContent;
+        if (!d || d.action !== 'open')
+            return;
+        state.album = d.album || 'inbox';
+        state.maxEdge = d.max_edge || 1568;
+        state.shots = Array.isArray(d.shots) ? d.shots : [];
+        state.existing = Array.isArray(d.photos) ? d.photos : [];
+        if (d.limits) {
+            state.inlineBytes = d.limits.inline_bytes || state.inlineBytes;
+            state.maxBatch = d.limits.max_batch || state.maxBatch;
+        }
+        var meta = result._meta || {};
+        state.thumbs = meta.thumbs || {};
+        $('album').value = state.album;
+        $('edge').value = String(state.maxEdge);
+        var note = $('note');
+        if (d.instructions) {
+            note.textContent = d.instructions;
+            note.hidden = false;
+        }
+        else {
+            note.hidden = true;
+        }
+        renderShots();
+        renderGrid();
+        if (!meta.thumbs && state.existing.length)
+            refreshGallery();
+    }
+    function refreshGallery() {
+        return callTool('list_photos', { album: state.album, include_thumbs: true }).then(function (r) {
+            var d = r.structuredContent || {};
+            state.existing = Array.isArray(d.photos) ? d.photos : [];
+            state.thumbs = (r._meta && r._meta.thumbs) || {};
+            renderGrid();
+        }).catch(function () { });
+    }
+    function renderShots() {
+        var box = $('shots');
+        box.textContent = '';
+        box.hidden = state.shots.length === 0;
+        state.shots.forEach(function (name) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = name;
+            b.className = 'chip' + (state.activeShot === name ? ' active' : '') + (state.doneShots[name] ? ' done' : '');
+            b.addEventListener('click', function () { state.activeShot = state.activeShot === name ? null : name; renderShots(); });
+            box.appendChild(b);
+        });
+    }
+    var BADGE = { processing: 'Preparing', queued: 'Queued', uploading: 'Uploading', saved: 'Saved', failed: 'Retry' };
+    function tile(thumb, caption, cls, badge, title, onClick) {
+        var t = document.createElement('div');
+        t.className = 'tile ' + cls;
+        if (thumb) {
+            var img = document.createElement('img');
+            img.alt = caption || 'Photo';
+            img.src = thumb;
+            t.appendChild(img);
+        }
+        else {
+            var ph = document.createElement('div');
+            ph.className = 'ph';
+            ph.textContent = caption || 'Photo';
+            t.appendChild(ph);
+        }
+        if (caption && thumb) {
+            var c = document.createElement('div');
+            c.className = 'cap';
+            c.textContent = caption;
+            t.appendChild(c);
+        }
+        if (badge) {
+            var b = document.createElement('span');
+            b.className = 'badge';
+            b.textContent = badge;
+            t.appendChild(b);
+        }
+        if (title)
+            t.title = title;
+        if (onClick)
+            t.addEventListener('click', onClick);
+        return t;
+    }
+    function renderGrid() {
+        var grid = $('grid');
+        grid.textContent = '';
+        var sessionIds = {};
+        state.items.slice().reverse().forEach(function (it) {
+            if (it.photo)
+                sessionIds[it.photo.photo_id] = true;
+            grid.appendChild(tile(it.thumb, it.caption, it.status, BADGE[it.status], it.error || '', it.status === 'failed' ? function () { retry(it); } : null));
+        });
+        state.existing.forEach(function (p) {
+            if (sessionIds[p.photo_id])
+                return;
+            grid.appendChild(tile(state.thumbs[p.photo_id] || null, p.caption || '', 'old', '', p.created_at, null));
+        });
+        $('gridTitle').hidden = grid.childElementCount === 0;
+        var saved = state.items.filter(function (i) { return i.status === 'saved'; }).length;
+        var busy = state.items.some(function (i) { return i.status === 'processing' || i.status === 'queued' || i.status === 'uploading'; });
+        var btn = $('sendBtn');
+        btn.disabled = saved === 0 || busy;
+        btn.textContent = saved ? 'Send ' + saved + (saved === 1 ? ' photo' : ' photos') + ' to chat' : 'Send to chat';
+    }
+    function canvasFrom(source, sw, sh, maxEdge) {
+        var scale = Math.min(1, maxEdge / Math.max(sw, sh));
+        var w = Math.max(1, Math.round(sw * scale)), h = Math.max(1, Math.round(sh * scale));
+        var c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        var g = c.getContext('2d');
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(source, 0, 0, w, h);
+        return c;
+    }
+    function toBlob(canvas, quality) {
+        return new Promise(function (res, rej) {
+            canvas.toBlob(function (b) { b ? res(b) : rej(new Error('Could not encode the photo')); }, 'image/jpeg', quality);
+        });
+    }
+    function sha256Hex(buffer) {
+        return crypto.subtle.digest('SHA-256', buffer).then(function (raw) {
+            return Array.prototype.map.call(new Uint8Array(raw), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+        });
+    }
+    function readAsDataUrl(blob) {
+        return new Promise(function (res, rej) {
+            var fr = new FileReader();
+            fr.onload = function () { res(String(fr.result)); };
+            fr.onerror = function () { rej(new Error('Could not read the file')); };
+            fr.readAsDataURL(blob);
+        });
+    }
+    function decodeFile(file) {
+        if (window.createImageBitmap) {
+            return createImageBitmap(file, { imageOrientation: 'from-image' }).then(function (bmp) {
+                return { source: bmp, width: bmp.width, height: bmp.height, close: function () { if (bmp.close)
+                        bmp.close(); } };
+            }).catch(function () { return decodeViaImg(file); });
+        }
+        return decodeViaImg(file);
+    }
+    function decodeViaImg(file) {
+        return readAsDataUrl(file).then(function (url) {
+            return new Promise(function (res, rej) {
+                var img = new Image();
+                img.onload = function () { res({ source: img, width: img.naturalWidth, height: img.naturalHeight, close: function () { } }); };
+                img.onerror = function () { rej(new Error('This image format is not supported here')); };
+                img.src = url;
+            });
+        });
+    }
+    function encodeInto(it, source, sw, sh, maxEdge, quality) {
+        var canvas = canvasFrom(source, sw, sh, maxEdge);
+        it.width = canvas.width;
+        it.height = canvas.height;
+        it.thumb = canvasFrom(canvas, canvas.width, canvas.height, 160).toDataURL('image/jpeg', 0.6);
+        return toBlob(canvas, quality).then(function (blob) {
+            it.blob = blob;
+            return blob.arrayBuffer();
+        }).then(sha256Hex).then(function (hex) { it.sha256 = hex; });
+    }
+    function addItem(makeSource, caption) {
+        var it = { key: ++state.seq, status: 'processing', blob: null, thumb: null, width: 0, height: 0, sha256: '', caption: caption || '', photo: null, error: '', album: state.album };
+        state.items.push(it);
+        renderGrid();
+        return makeSource().then(function (src) {
+            return encodeInto(it, src.source, src.width, src.height, state.maxEdge, 0.85).then(function () { src.close(); });
+        }).then(function () {
+            it.status = 'queued';
+            renderGrid();
+            pump();
+        }).catch(function (e) {
+            it.status = 'failed';
+            it.error = e.message || String(e);
+            it.fatal = true;
+            renderGrid();
+            setStatus(it.error, true);
+        });
+    }
+    function takeCaption() {
+        var name = state.activeShot;
+        if (!name)
+            return '';
+        state.doneShots[name] = true;
+        var idx = state.shots.indexOf(name);
+        var next = null;
+        for (var i = 1; i <= state.shots.length; i++) {
+            var cand = state.shots[(idx + i) % state.shots.length];
+            if (!state.doneShots[cand]) {
+                next = cand;
+                break;
+            }
+        }
+        state.activeShot = next;
+        renderShots();
+        return name;
+    }
+    function onFiles(files) {
+        var list = Array.prototype.slice.call(files || []);
+        list.forEach(function (file, i) {
+            var caption = i === 0 ? takeCaption() : '';
+            addItem(function () { return decodeFile(file); }, caption);
+        });
+    }
+    function cameraAllowedByPolicy() {
+        try {
+            var pol = document.permissionsPolicy || document.featurePolicy;
+            if (pol && typeof pol.allowsFeature === 'function')
+                return pol.allowsFeature('camera');
+        }
+        catch (e) { }
+        return true;
+    }
+    function liveSupported() {
+        return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && cameraAllowedByPolicy();
+    }
+    function startLive() {
+        setStatus('Starting camera');
+        stopLive();
+        return navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: { facingMode: { ideal: state.facing }, width: { ideal: 2560 }, height: { ideal: 1440 } }
+        }).then(function (stream) {
+            state.stream = stream;
+            var v = $('video');
+            v.srcObject = stream;
+            $('stage').classList.add('live');
+            $('liveBtn').hidden = true;
+            setStatus('');
+            return v.play().catch(function () { });
+        }).catch(function (e) {
+            $('liveBtn').hidden = true;
+            setStatus('Live camera is not available in this app (' + (e && e.name ? e.name : 'blocked') + '). Use Take photo instead.', true);
+        });
+    }
+    function stopLive() {
+        if (state.stream) {
+            state.stream.getTracks().forEach(function (t) { t.stop(); });
+            state.stream = null;
+        }
+        var v = $('video');
+        if (v)
+            v.srcObject = null;
+        $('stage').classList.remove('live');
+        if (liveSupported())
+            $('liveBtn').hidden = false;
+    }
+    function shutter() {
+        var v = $('video');
+        if (!v.videoWidth)
+            return;
+        var frame = canvasFrom(v, v.videoWidth, v.videoHeight, Math.max(v.videoWidth, v.videoHeight));
+        addItem(function () {
+            return Promise.resolve({ source: frame, width: frame.width, height: frame.height, close: function () { } });
+        }, takeCaption());
+    }
+    function putDirect(u, blob) {
+        return fetch(u.url, { method: u.method || 'PUT', headers: u.headers || {}, body: blob }).then(function (r) {
+            if (!r.ok)
+                throw new Error('Upload refused (' + r.status + ')');
+        });
+    }
+    function putInline(it) {
+        var ready = it.blob.size <= state.inlineBytes ? Promise.resolve() : shrinkForInline(it);
+        return ready.then(function () { return readAsDataUrl(it.blob); }).then(function (dataUrl) {
+            return callTool('put_photo_inline', {
+                data: dataUrl, album: it.album, caption: it.caption || undefined,
+                width: it.width, height: it.height, thumbnail: it.thumb || undefined, source: 'widget'
+            }, 180000);
+        }).then(function (r) {
+            var d = r.structuredContent || {};
+            if (!d.photo)
+                throw new Error('The server did not return a photo');
+            return d.photo;
+        });
+    }
+    function shrinkForInline(it) {
+        var steps = [[1568, 0.8], [1280, 0.78], [1024, 0.75], [800, 0.7]];
+        var i = 0;
+        function next() {
+            if (it.blob.size <= state.inlineBytes)
+                return Promise.resolve();
+            if (i >= steps.length)
+                return Promise.reject(new Error('Photo is too large for this host'));
+            var s = steps[i++];
+            return createBitmapFromBlob(it.blob).then(function (src) {
+                return encodeInto(it, src.source, src.width, src.height, s[0], s[1]).then(function () { src.close(); });
+            }).then(next);
+        }
+        return next();
+    }
+    function createBitmapFromBlob(blob) { return decodeFile(blob); }
+    function markSaved(it, photo) {
+        it.status = 'saved';
+        it.photo = photo;
+        it.error = '';
+        it.blob = null;
+    }
+    function markFailed(it, e) {
+        it.status = 'failed';
+        it.error = (e && e.message) || String(e);
+    }
+    function pump() {
+        if (state.pumping)
+            return;
+        var batch = state.items.filter(function (i) { return i.status === 'queued'; }).slice(0, state.maxBatch);
+        if (!batch.length)
+            return;
+        state.pumping = true;
+        batch.forEach(function (i) { i.status = 'uploading'; });
+        renderGrid();
+        setStatus('Uploading ' + batch.length + (batch.length === 1 ? ' photo' : ' photos'));
+        var work = state.directPutBlocked ? inlineAll(batch) : directAll(batch);
+        work.catch(function (e) {
+            batch.forEach(function (i) { if (i.status === 'uploading')
+                markFailed(i, e); });
+        }).then(function () {
+            state.pumping = false;
+            renderGrid();
+            announce();
+            var failed = state.items.filter(function (i) { return i.status === 'failed'; }).length;
+            setStatus(failed ? failed + ' failed. Tap a photo to retry.' : 'Saved to album "' + state.album + '"', failed > 0);
+            pump();
+        });
+    }
+    function inlineAll(batch) {
+        return batch.reduce(function (chain, it) {
+            return chain.then(function () {
+                return putInline(it).then(function (p) { markSaved(it, p); }, function (e) { markFailed(it, e); }).then(renderGrid);
+            });
+        }, Promise.resolve());
+    }
+    function directAll(batch) {
+        return callTool('prepare_upload', {
+            album: state.album,
+            items: batch.map(function (it) {
+                return { size: it.blob.size, sha256: it.sha256, content_type: 'image/jpeg', album: it.album, caption: it.caption || undefined, width: it.width, height: it.height, source: 'widget' };
+            })
+        }).then(function (r) {
+            var uploads = ((r.structuredContent || {}).uploads) || [];
+            var staged = [], fallback = [];
+            var puts = batch.map(function (it, idx) {
+                var u = uploads.filter(function (x) { return x.index === idx; })[0];
+                if (!u || !u.ok) {
+                    markFailed(it, new Error((u && u.error) || 'Could not prepare the upload'));
+                    return Promise.resolve();
+                }
+                return putDirect(u, it.blob).then(function () { staged.push({ it: it, u: u }); }, function (e) {
+                    if (!(e && /refused \(/.test(e.message)))
+                        state.directPutBlocked = true;
+                    fallback.push(it);
+                });
+            });
+            return Promise.all(puts).then(function () {
+                if (!staged.length)
+                    return;
+                return callTool('finalize_upload', {
+                    uploads: staged.map(function (s) { return { upload_id: s.u.upload_id, thumbnail: s.it.thumb || undefined }; })
+                }).then(function (fr) {
+                    var results = ((fr.structuredContent || {}).results) || [];
+                    staged.forEach(function (s) {
+                        var res = results.filter(function (x) { return x.upload_id === s.u.upload_id; })[0];
+                        if (res && res.ok && res.photo)
+                            markSaved(s.it, res.photo);
+                        else
+                            markFailed(s.it, new Error((res && res.error) || 'Could not verify the upload'));
+                    });
+                }, function (e) { staged.forEach(function (s) { markFailed(s.it, e); }); });
+            }).then(function () {
+                renderGrid();
+                return fallback.length ? inlineAll(fallback) : null;
+            });
+        });
+    }
+    function retry(it) {
+        if (it.status !== 'failed' || it.fatal || !it.blob)
+            return;
+        it.status = 'queued';
+        it.error = '';
+        renderGrid();
+        pump();
+    }
+    function savedPhotos() {
+        return state.items.filter(function (i) { return i.status === 'saved' && i.photo; }).map(function (i) { return i.photo; });
+    }
+    function announce() {
+        var photos = savedPhotos();
+        if (!photos.length)
+            return;
+        request('ui/update-model-context', {
+            content: [{ type: 'text', text: 'Camera Capture: ' + photos.length + ' photo(s) captured this session in album "' + state.album + '". photo_ids: ' + photos.map(function (p) { return p.photo_id; }).join(', ') + '. View them with get_photo.' }],
+            structuredContent: { album: state.album, photos: photos.map(function (p) { return { photo_id: p.photo_id, caption: p.caption, width: p.width, height: p.height }; }) }
+        }, 10000).catch(function () { });
+    }
+    function sendToChat() {
+        var photos = savedPhotos();
+        if (!photos.length)
+            return;
+        var lines = photos.map(function (p) { return '- ' + p.photo_id + (p.caption ? ' (' + p.caption + ')' : ''); });
+        var text = 'I captured ' + photos.length + (photos.length === 1 ? ' photo' : ' photos') + ' with Camera Capture in album "' + state.album + '":\n' + lines.join('\n') + '\nPlease look at ' + (photos.length === 1 ? 'it' : 'them') + ' with get_photo.';
+        var btn = $('sendBtn');
+        btn.disabled = true;
+        request('ui/message', { role: 'user', content: { type: 'text', text: text } }, 30000).catch(function () {
+            return request('ui/message', { role: 'user', content: [{ type: 'text', text: text }] }, 30000);
+        }).then(function () { setStatus('Sent to chat'); }, function (e) {
+            setStatus('This app would not accept the message. Ask the assistant to list photos in album "' + state.album + '".', true);
+            btn.disabled = false;
+        });
+    }
+    $('liveBtn').hidden = !liveSupported();
+    $('liveBtn').addEventListener('click', startLive);
+    $('stop').addEventListener('click', stopLive);
+    $('shutter').addEventListener('click', shutter);
+    $('flip').addEventListener('click', function () { state.facing = state.facing === 'environment' ? 'user' : 'environment'; startLive(); });
+    $('snapBtn').addEventListener('click', function () { $('snapInput').click(); });
+    $('pickBtn').addEventListener('click', function () { $('pickInput').click(); });
+    $('snapInput').addEventListener('change', function (e) { onFiles(e.target.files); e.target.value = ''; });
+    $('pickInput').addEventListener('change', function (e) { onFiles(e.target.files); e.target.value = ''; });
+    $('album').addEventListener('change', function (e) {
+        state.album = cleanAlbum(e.target.value);
+        e.target.value = state.album;
+        state.existing = [];
+        state.thumbs = {};
+        renderGrid();
+        refreshGallery();
+    });
+    $('edge').addEventListener('change', function (e) { state.maxEdge = parseInt(e.target.value, 10) || 1568; });
+    $('sendBtn').addEventListener('click', sendToChat);
+    window.addEventListener('pagehide', stopLive);
+    var ready = false;
+    function announceReady() {
+        if (ready)
+            return;
+        ready = true;
+        post({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} });
+    }
+    request('ui/initialize', {
+        protocolVersion: '2026-01-26',
+        appInfo: { name: "camera-capture", version: '0.1.0' },
+        appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] }
+    }, 8000).then(function (r) {
+        if (r && r.hostContext)
+            applyHostContext(r.hostContext);
+        if (ready)
+            post({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} });
+        announceReady();
+    }, announceReady);
+    setTimeout(announceReady, 2000);
+    renderGrid();
+})();
+</script>
+
+
+</body></html>

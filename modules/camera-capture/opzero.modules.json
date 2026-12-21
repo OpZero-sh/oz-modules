@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "mcp_server": {
+    "name": "camera-capture",
+    "tools_file": "tools.ts"
+  }
+}
